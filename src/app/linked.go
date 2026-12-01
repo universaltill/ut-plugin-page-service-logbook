@@ -26,9 +26,12 @@ func (a *App) linkedDoc(d views.Doc, q ask, staff []store.Staff) (views.Doc, err
 		d.Components = append(d.Components, views.Notice("info", "service_logbook.link.replica_help"))
 	}
 	day := daysAgo(q)
-	rcs, err := a.S.Receipts(day)
+	rcs, mainState, err := a.S.ReceiptsMerged(day)
 	if err != nil {
 		return d, err
+	}
+	if mainState == store.MainUnreachable {
+		d.Components = append(d.Components, views.Notice("warn", "service_logbook.link.main_unreachable"))
 	}
 	shop, _ := a.S.Shop()
 	dayOpts := []views.Opt{}
@@ -44,7 +47,11 @@ func (a *App) linkedDoc(d views.Doc, q ask, staff []store.Staff) (views.Doc, err
 		}
 		opts := []views.Opt{}
 		for _, r := range rcs {
-			opts = append(opts, views.Opt{Value: r.ID, Label: fmt.Sprintf("%s  %s %s", r.ReceiptNo, export.Decimal(r.TotalMinor, shop.Decimals), r.Currency)})
+			label := fmt.Sprintf("%s  %s %s", r.ReceiptNo, export.Decimal(r.TotalMinor, shop.Decimals), r.Currency)
+			if r.FromMain {
+				label += " (" + T(q.Locale, "service_logbook.link.from_main") + ")"
+			}
+			opts = append(opts, views.Opt{Value: r.ID, Label: label})
 		}
 		d.Components = append(d.Components, views.Form("link_pick", "service_logbook.link.pick",
 			views.Select("days_ago", "service_logbook.link.day", dayOpts, strconv.Itoa(day)),

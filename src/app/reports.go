@@ -95,7 +95,7 @@ func (a *App) reportsDoc(q ask, notice []any) (views.Doc, error) {
 				views.ColMoney("service_logbook.reports.col.tips"), views.ColMoney("service_logbook.reports.col.cash"),
 				views.ColMoney("service_logbook.reports.col.card")}, capRows(rows)))
 	}
-	d.Components = append(d.Components, views.Text("service_logbook.reports.csv_hint"))
+	d.Components = append(d.Components, views.Text("service_logbook.reports.csv_hint"), views.Text("service_logbook.reports.purge_note"))
 	cmp, err := a.S.Compare(shop.BusinessDate)
 	if err == nil {
 		d.Components = append(d.Components, views.Heading("service_logbook.compare.title"),

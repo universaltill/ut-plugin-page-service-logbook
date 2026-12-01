@@ -31,7 +31,10 @@ for p in perms:
 ret = m.get("retention") or {}
 if not isinstance(ret.get("keep_years"), int) or ret["keep_years"] < 1: errs.append("retention.keep_years must be >= 1 (uninstall keeps the logbook; keep_years > 0 makes the host open the DB synchronous=FULL, #7230 R9). The in-plugin GB delete is unaffected (ADR-0149 §4)")
 if ret.get("reason_key") != "service_logbook.retention.reason": errs.append("retention.reason_key must be service_logbook.retention.reason")
-views = {"catalog.items.v1": "view:inventory", "users.list.v1": "view:users", "sales.receipts.v1": "view:sales", "shop.context.v2": "view:shop"}
+kbc = ret.get("keep_years_by_country")
+if kbc != {"DE": 10, "TR": 5, "GB": 6, "*": 6}: errs.append("retention.keep_years_by_country must be DE 10, TR 5, GB 6, * 6 (ADR-0149 §4, ut-docs#3708); keep_years stays the max")
+elif max(kbc.values()) > ret.get("keep_years", 0): errs.append("every keep_years_by_country value must be <= keep_years")
+views = {"catalog.items.v1": "view:inventory", "users.list.v1": "view:users", "sales.receipts.v1": "view:sales", "sales.receipts.main.v1": "view:sales", "shop.context.v2": "view:shop"}
 if set(m.get("views_used", [])) != set(views): errs.append("views_used must be exactly " + ", ".join(sorted(views)))
 for v, p in views.items():
     if p not in perms: errs.append(f"{v} needs {p}")

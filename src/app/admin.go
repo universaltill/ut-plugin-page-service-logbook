@@ -148,6 +148,9 @@ func (a *App) adminDoc(q ask, notice []any, step *adminStep) (views.Doc, error) 
 	if len(cats) > 0 {
 		d.Components = append(d.Components, views.Text("service_logbook.admin.categories.help"))
 	}
+	purgeOpts := []views.Opt{{Value: "off", LabelKey: "service_logbook.purge.off"}, {Value: "dry_run", LabelKey: "service_logbook.purge.dry_run"}, {Value: "on", LabelKey: "service_logbook.purge.on"}}
+	d.Components = append(d.Components, views.Text("service_logbook.purge.help"))
+	fields = append(fields, views.Select("retention_purge", "service_logbook.purge.field", purgeOpts, a.S.RetentionPurgeMode()))
 	if len(fields) > 0 {
 		d.Components = append(d.Components, views.Form("settings_save", "service_logbook.admin.settings.submit", fields...))
 	}
@@ -234,6 +237,11 @@ func (a *App) adminAction(q ask) map[string]any {
 		if mode := q.formStr("money_entry"); mode != "" {
 			if err := a.S.SetMoneyEntry(mode); err != nil {
 				return bad("service_logbook.err.mode_forced")
+			}
+		}
+		if mode := q.formStr("retention_purge"); mode != "" {
+			if err := a.S.SetRetentionPurgeMode(mode); err != nil {
+				return bad("service_logbook.err.invalid")
 			}
 		}
 		cats, err := a.categories()

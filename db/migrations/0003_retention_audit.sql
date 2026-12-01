@@ -1,0 +1,8 @@
+CREATE TABLE retention_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_at TEXT NOT NULL,
+  dry_run INTEGER NOT NULL CHECK (dry_run IN (0,1)),
+  years INTEGER NOT NULL,
+  staff_n INTEGER NOT NULL,
+  entries_n INTEGER NOT NULL,
+  lines_n INTEGER NOT NULL)
