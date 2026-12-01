@@ -17,7 +17,9 @@ universaltill/ut-docs#3691.
 > till main and wired here.
 > `min_pos_version` (`0.40.0`) is a placeholder to raise to the first till
 > release holding all of that. Uninstalling keeps the data for
-> `retention.keep_years` (10) and opens the DB `synchronous=FULL`.
+> `retention.keep_years` (10; TR 5 and GB 7 are the only shorter, verified
+> periods, counted from the end of the year; GB is 7 because UK periods run from the unknown financial year-end, so 6 years plus at most one year of offset; a legal check of the country
+> years is pending) and opens the DB `synchronous=FULL`.
 >
 > **Not published.** The release workflows are gated on the repo variable
 > `PUBLISH_ENABLED == 'true'` (unset by default): a merge cuts no tag and
@@ -59,7 +61,7 @@ universaltill/ut-docs#3691.
 
 ```
 manifest.json            ABI 2 page plugin, db.migrations, records_forward
-db/migrations/           0001_init.sql, 0002_line_claims.sql (one statement per db_exec)
+db/migrations/           0001_init.sql, 0002_line_claims.sql, 0003_retention_audit.sql (one statement per db_exec)
 locales/en.json          English only; de/tr arrive from Weblate (ADR-0160)
 src/host/                ports: DB, Views, Records, Clock, IDs (+ wasm.go binding)
 src/hosttest/            in-memory host for native tests (real SQLite via modernc)

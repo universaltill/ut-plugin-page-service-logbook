@@ -172,8 +172,16 @@ func TestLogbookRealGuest_StaffAndRetention(t *testing.T) {
 	if r.m.Retention == nil || r.m.Retention.KeepYears < 1 {
 		t.Fatalf("manifest must declare retention.keep_years > 0, got %+v", r.m.Retention)
 	}
-	if years, _ := retentionFromTree(filepath.Join(paths.DataDir(), "plugins"), logbookID); years != r.m.Retention.KeepYears {
+	// Needs a core at or after ut-docs#3708 (retentionFromTree takes the shop country).
+	base := filepath.Join(paths.DataDir(), "plugins")
+	if years, _ := retentionFromTree(base, logbookID, ""); years != r.m.Retention.KeepYears {
 		t.Fatalf("retentionFromTree = %d, want %d", years, r.m.Retention.KeepYears)
+	}
+	// The real shipped manifest's per-country map, resolved by the real core.
+	for country, want := range map[string]int{"DE": 10, "TR": 5, "GB": 6, "FR": 6, "": 10} {
+		if years, _ := retentionFromTree(base, logbookID, country); years != want {
+			t.Fatalf("retentionFromTree(%q) = %d, want %d", country, years, want)
+		}
 	}
 	if _, err := r.event("ui.action.ask", lbAsk("logbook.admin", "staff_add", map[string]any{"name": "Ann", "colour": "#aabbcc"})); err != nil {
 		t.Fatalf("staff_add: %v", err)

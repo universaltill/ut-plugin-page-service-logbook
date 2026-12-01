@@ -1,7 +1,7 @@
 {
   "id": "com.universaltill.service-logbook",
   "name": "Service Staff Logbook",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A logbook of the services each staff member does, the tips they get and what they took in cash and card, for hairdressers, nail bars, barbers and other service shops. Staff do not need a till login. Money is typed in or, where your country requires it, linked to a signed till sale. Works offline; a second till sends its entries to the main till when it can. Nothing is installed or switched on by default.",
   "author": "Universal Till",
   "website": "https://universaltill.com",
@@ -32,6 +32,7 @@
     "catalog.items.v1",
     "users.list.v1",
     "sales.receipts.v1",
+    "sales.receipts.main.v1",
     "shop.context.v2"
   ],
   "db": {
@@ -39,6 +40,11 @@
   },
   "retention": {
     "keep_years": 10,
+    "keep_years_by_country": {
+      "DE": 10,
+      "TR": 5,
+      "GB": 7
+    },
     "reason_key": "service_logbook.retention.reason"
   },
   "limits": {

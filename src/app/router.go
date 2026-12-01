@@ -126,13 +126,15 @@ func (a *App) TipsSuggest(raw json.RawMessage) (any, error) {
 
 // Maintenance (every 5 minutes): retry unforwarded rows, republish the
 // snapshots (main), trim settled local copies (replica), remove lines of
-// entries that were never committed.
+// entries that were never committed, purge retention-expired archived staff
+// (main, daily, setting off by default).
 func (a *App) Maintenance() (any, error) {
 	a.S.BeginEvent() // the role is read once per event
 	a.S.RetryPending()
 	a.S.PublishSnapshots()
 	a.S.TrimReplica()
 	a.S.SweepOrphans()
+	_, _ = a.S.PurgeRetention() // main only, off by default, once a day
 	return nil, nil
 }
 

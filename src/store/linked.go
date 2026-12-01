@@ -17,6 +17,8 @@ type Receipt struct {
 	FiscalSigned bool          `json:"fiscal_signed"`
 	Lines        []ReceiptLine `json:"lines"`
 	Payments     []Payment     `json:"payments"`
+	// FromMain marks a receipt only the main till holds (replica picker).
+	FromMain bool `json:"-"`
 }
 
 // ReceiptLine is one sold line (total tax included).
@@ -84,17 +86,86 @@ func (s *Store) linkedLines(saleID string) (map[int]bool, error) {
 	return m, nil
 }
 
-// Receipts lists the sales a linked entry may pick from, one business day
-// (0-31 days ago): only completed sales (never returns), only fiscally
-// signed ones where the country forces linked entry (DE/TR), and without the
-// ones whose lines are all linked already. A till lists only what it holds.
+// MainState says how the main till's receipts fared in a replica's picker.
+type MainState string
+
+const (
+	// MainOK: merged, not asked (main till, not today, old core) or switched
+	// off in core: nothing to tell the operator.
+	MainOK MainState = ""
+	// MainUnreachable: core asked the main and got no usable answer; the
+	// picker shows only this till's own sales plus a notice.
+	MainUnreachable MainState = "unreachable"
+)
+
+// MainReceiptsView is the core read view of the main till's receipts.
+const MainReceiptsView = "sales.receipts.main.v1"
+
+// mainReceipts asks core's sales.receipts.main.v1 (ut-docs#3707): a replica's
+// view of the main till's sales of today. Core answers an array of exactly one
+// row {"receipts":[...],"truncated":bool,"unavailable":bool[,"reason":...]}.
+// unavailable with reason "disabled" (core switch off) is silent; any other
+// unavailable, or an unreadable answer, is MainUnreachable. A view core does
+// not know (older till) is silent. Only a replica, only today, never on the
+// sale path.
+func (s *Store) mainReceipts(daysAgo int) ([]Receipt, MainState) {
+	if daysAgo != 0 || !s.IsReplica() {
+		return nil, MainOK
+	}
+	raw, err := s.h.Views().Query(MainReceiptsView, map[string]int{"limit": 100})
+	if err != nil {
+		return nil, MainOK
+	}
+	var rows []struct {
+		Receipts    []Receipt `json:"receipts"`
+		Unavailable bool      `json:"unavailable"`
+		Reason      string    `json:"reason"`
+	}
+	if json.Unmarshal(raw, &rows) != nil || len(rows) != 1 {
+		return nil, MainUnreachable
+	}
+	o := rows[0]
+	if o.Unavailable {
+		if o.Reason == "disabled" {
+			return nil, MainOK
+		}
+		return nil, MainUnreachable
+	}
+	return o.Receipts, MainOK
+}
+
+// Receipts is ReceiptsMerged without the main-till state.
 func (s *Store) Receipts(daysAgo int) ([]Receipt, error) {
+	rs, _, err := s.ReceiptsMerged(daysAgo)
+	return rs, err
+}
+
+// ReceiptsMerged lists the sales a linked entry may pick from, one business
+// day (0-31 days ago): only completed sales (never returns), only fiscally
+// signed ones where the country forces linked entry (DE/TR), and without the
+// ones whose lines are all linked already. A till lists the sales it rang
+// itself; a replica also lists today's sales of the main till when core can
+// reach it (own first, deduplicated by sale id, main-only ones flagged). The
+// main stays authoritative at save (Apply).
+func (s *Store) ReceiptsMerged(daysAgo int) ([]Receipt, MainState, error) {
 	if daysAgo < 0 || daysAgo > 31 {
-		return nil, ErrInvalid
+		return nil, MainOK, ErrInvalid
 	}
 	all, err := s.receiptsRaw(daysAgo)
 	if err != nil {
-		return nil, err
+		return nil, MainOK, err
+	}
+	extra, state := s.mainReceipts(daysAgo)
+	seen := map[string]bool{}
+	for _, r := range all {
+		seen[r.ID] = true
+	}
+	for _, r := range extra {
+		if r.ID != "" && !seen[r.ID] {
+			seen[r.ID] = true
+			r.FromMain = true
+			all = append(all, r)
+		}
 	}
 	signedOnly := MoneyEntryForced(s.Country())
 	var out []Receipt
@@ -104,7 +175,7 @@ func (s *Store) Receipts(daysAgo int) ([]Receipt, error) {
 		}
 		done, err := s.linkedLines(r.ID)
 		if err != nil {
-			return nil, err
+			return nil, state, err
 		}
 		open := 0
 		for _, l := range r.Lines {
@@ -117,7 +188,7 @@ func (s *Store) Receipts(daysAgo int) ([]Receipt, error) {
 		}
 		out = append(out, r)
 	}
-	return out, nil
+	return out, state, nil
 }
 
 // LinkInput names the sale and who did which line. It carries NO money: the
