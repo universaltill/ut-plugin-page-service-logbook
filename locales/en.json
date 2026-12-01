@@ -109,7 +109,7 @@
   "service_logbook.pay.cash": "Cash",
   "service_logbook.purge.dry_run": "Check only (delete nothing)",
   "service_logbook.purge.field": "Delete old records of former staff",
-  "service_logbook.purge.help": "Records of former staff are kept for the legal period (10 years in Germany, 5 in Turkey, 6 elsewhere), counted from the later of the day the person was archived and their last entry. Deleting is permanent: try the check-only mode first, it deletes nothing and records how many records it would delete.",
+  "service_logbook.purge.help": "Records of former staff are kept for the legal period (10 years in Germany, 5 in Turkey, 7 in the UK, 10 elsewhere), counted from the end of the year of the later of the day the person was archived and their last entry. A legal check of these periods is pending. Deleting is permanent: try the check-only mode first, it deletes nothing and records how many records it would delete.",
   "service_logbook.purge.off": "Off (keep everything)",
   "service_logbook.purge.on": "On (delete after the legal period)",
   "service_logbook.recon.by_construction": "Every entry comes from a till sale, so the logbook matches the till by construction.",

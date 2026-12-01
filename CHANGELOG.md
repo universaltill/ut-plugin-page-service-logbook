@@ -11,11 +11,13 @@
   day, 200 staff per run). Setting "Delete old records of former staff": off
   (default), check only (dry run, counts in `retention_audit`), on. Deletes an
   archived member's entries and lines only when the archive date AND the last
-  entry date are older than the country period (DE 10, TR 5, other 6; unknown
-  country 10; the longer of the current and the longest ever seen). Never
+  entry date are older than the country period, counted from the END of the year of the
+  record (a record of year Y goes only after 31 Dec of Y+years; DE 10, TR 5,
+  GB 7 (UK periods run from the unknown financial year-end: 6 years plus at most one year of offset); every other or unknown country 10; the longer of the current and the longest ever seen). Never
   touches till sales or worker allocations. Migration 0003 adds the audit table.
-- Manifest: `retention.keep_years_by_country` {DE 10, TR 5, GB 6, * 6}
-  (`keep_years` stays the max and the fallback); `sales.receipts.main.v1` in
+- Manifest: `retention.keep_years_by_country` {DE 10, TR 5, GB 7 (UK periods run from the unknown financial year-end: 6 years plus at most one year of offset)}, no "*"
+  entry (`keep_years` 10 stays the max and the fallback for every unlisted
+  country; a legal check of the country years is pending); `sales.receipts.main.v1` in
   `views_used`. Needs ut-cloud's signer to carry the map before publishing.
 
 ## 0.3.0 (unreleased)

@@ -17,7 +17,9 @@ universaltill/ut-docs#3691.
 > till main and wired here.
 > `min_pos_version` (`0.40.0`) is a placeholder to raise to the first till
 > release holding all of that. Uninstalling keeps the data for
-> `retention.keep_years` (10) and opens the DB `synchronous=FULL`.
+> `retention.keep_years` (10; TR 5 and GB 7 are the only shorter, verified
+> periods, counted from the end of the year; GB is 7 because UK periods run from the unknown financial year-end, so 6 years plus at most one year of offset; a legal check of the country
+> years is pending) and opens the DB `synchronous=FULL`.
 >
 > **Not published.** The release workflows are gated on the repo variable
 > `PUBLISH_ENABLED == 'true'` (unset by default): a merge cuts no tag and

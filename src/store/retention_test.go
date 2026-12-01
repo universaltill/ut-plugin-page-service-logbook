@@ -58,34 +58,54 @@ func purgeOn(t *testing.T, e env) {
 	}
 }
 
-func TestPurgeBoundaries(t *testing.T) {
+// The period runs from the END of the year of the record (DE par. 147(4) AO,
+// TR VUK 253, UK HMRC): a record of year Y goes only after 31 Dec of Y+years.
+func TestPurgeCountsFromYearEnd(t *testing.T) {
+	day := func(s string) time.Time { d, _ := time.Parse("2006-01-02", s); return d }
 	cases := []struct {
-		country      string
-		keepY, keepM int // just inside the period
-		goneY, goneM int // just past it
-		years        int
+		name, country, now string
+		rec                string // archive date and last entry date
+		last               string // last entry date; "" = same as rec
+		years              int
+		purged             bool
 	}{
-		{"DE", 9, 11, 10, 1, 10},
-		{"TR", 4, 11, 5, 1, 5},
-		{"GB", 5, 11, 6, 1, 6},
-		{"FR", 5, 11, 6, 1, 6}, // any other country
-		{"", 9, 11, 10, 1, 10}, // unknown country fails closed to the longest
+		{"DE 2016-03-15 on 2026-04-01", "DE", "2026-04-01", "2016-03-15", "", 10, false},
+		{"DE 2016-03-15 on 2026-12-31", "DE", "2026-12-31", "2016-03-15", "", 10, false},
+		{"DE 2016-03-15 on 2027-01-01", "DE", "2027-01-01", "2016-03-15", "", 10, true},
+		{"DE 2016-12-31 on 2026-12-31", "DE", "2026-12-31", "2016-12-31", "", 10, false},
+		{"DE 2016-01-01 on 2026-12-31", "DE", "2026-12-31", "2016-01-01", "", 10, false},
+		{"DE 2016-12-31 on 2027-01-01", "DE", "2027-01-01", "2016-12-31", "", 10, true},
+		{"TR 2020-06-01 on 2025-12-31", "TR", "2025-12-31", "2020-06-01", "", 5, false},
+		{"TR 2020-06-01 on 2026-01-01", "TR", "2026-01-01", "2020-06-01", "", 5, true},
+		{"GB 2019-06-01 on 2026-12-31", "GB", "2026-12-31", "2019-06-01", "", 7, false},
+		{"GB 2019-06-01 on 2027-01-01", "GB", "2027-01-01", "2019-06-01", "", 7, true},
+		{"GB 2019-06-01 on 2026-01-01 (6y + a March year-end is still held)", "GB", "2026-01-01", "2019-06-01", "", 7, false},
+		{"FR unknown rule = 10: 2019-06-01 on 2026-01-01", "FR", "2026-01-01", "2019-06-01", "", 10, false},
+		{"FR 2016-06-01 on 2027-01-01", "FR", "2027-01-01", "2016-06-01", "", 10, true},
+		{"unknown 2016-06-01 on 2026-12-31", "", "2026-12-31", "2016-06-01", "", 10, false},
+		// archive date and last entry date differ: each cut alone must decide
+		{"DE archived 2016-03-15, last entry 2015-05-01, on 2026-04-01 (archive cut holds)", "DE", "2026-04-01", "2016-03-15", "2015-05-01", 10, false},
+		{"DE archived 2015-05-01, last entry 2016-03-15, on 2026-04-01 (entry cut holds)", "DE", "2026-04-01", "2015-05-01", "2016-03-15", 10, false},
+		{"DE archived 2016-03-15, last entry 2015-05-01, on 2027-01-01", "DE", "2027-01-01", "2016-03-15", "2015-05-01", 10, true},
+		{"DE archived 2015-05-01, last entry 2016-03-15, on 2027-01-01", "DE", "2027-01-01", "2015-05-01", "2016-03-15", 10, true},
 	}
 	for _, c := range cases {
-		t.Run(c.country+fmt.Sprint(c.years), func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t, c.country)
-			archived(t, e, "keep", age(e, c.keepY, c.keepM), age(e, c.keepY, c.keepM))
-			archived(t, e, "gone", age(e, c.goneY, c.goneM), age(e, c.goneY, c.goneM))
+			e.f.Time = day(c.now).Add(9 * time.Hour)
+			last := c.last
+			if last == "" {
+				last = c.rec
+			}
+			archived(t, e, "rec", day(c.rec), day(last))
 			purgeOn(t, e)
 			res, err := e.s.PurgeRetention()
-			if err != nil || !res.Ran || res.Years != c.years || res.Staff != 1 || res.Entries != 1 || res.Lines != 1 {
-				t.Fatalf("%s: %+v %v, want years %d, 1 staff 1 entry 1 line", c.country, res, err, c.years)
+			if err != nil || !res.Ran || res.Years != c.years {
+				t.Fatalf("%+v %v, want years %d", res, err, c.years)
 			}
-			if got := staffIDs(t, e); got != "keep" {
-				t.Fatalf("%s: staff left = %q, want keep (%dy%dm kept, %dy%dm purged)", c.country, got, c.keepY, c.keepM, c.goneY, c.goneM)
-			}
-			if n := e.s.CountEntries(); n != 1 || e.s.CountLines() != 1 {
-				t.Fatalf("entries %d lines %d, want 1/1", n, e.s.CountLines())
+			got := staffIDs(t, e) == ""
+			if got != c.purged || (c.purged && (res.Staff != 1 || res.Entries != 1 || res.Lines != 1)) {
+				t.Fatalf("purged = %v (staff left %q, %+v), want %v", got, staffIDs(t, e), res, c.purged)
 			}
 		})
 	}
@@ -272,7 +292,7 @@ func TestRetentionTableEqualsManifest(t *testing.T) {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int{"DE": 10, "TR": 5, "GB": 6, "*": 6}
+	want := map[string]int{"DE": 10, "TR": 5, "GB": 7}
 	if len(m.Retention.KeepYearsByCountry) != len(want) {
 		t.Fatalf("manifest map = %v, want %v", m.Retention.KeepYearsByCountry, want)
 	}
@@ -281,13 +301,16 @@ func TestRetentionTableEqualsManifest(t *testing.T) {
 			t.Fatalf("manifest %s = %d, want %d", k, m.Retention.KeepYearsByCountry[k], v)
 		}
 	}
+	if _, star := m.Retention.KeepYearsByCountry["*"]; star {
+		t.Fatal(`manifest must not carry a "*" default: unlisted countries keep keep_years (legal check pending)`)
+	}
 	if m.Retention.KeepYears != 10 {
 		t.Fatalf("keep_years = %d, must stay the max (10)", m.Retention.KeepYears)
 	}
 	for _, c := range []string{"DE", "TR", "GB", "FR"} {
 		w := want[c]
 		if w == 0 {
-			w = want["*"]
+			w = 10 // no "*" entry: unlisted countries take keep_years
 		}
 		if got := store.RetentionYears(c); got != w {
 			t.Fatalf("RetentionYears(%s) = %d, want %d", c, got, w)

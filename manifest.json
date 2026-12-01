@@ -43,8 +43,7 @@
     "keep_years_by_country": {
       "DE": 10,
       "TR": 5,
-      "GB": 6,
-      "*": 6
+      "GB": 7
     },
     "reason_key": "service_logbook.retention.reason"
   },

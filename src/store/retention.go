@@ -2,11 +2,12 @@ package store
 
 import (
 	"strconv"
+	"time"
 )
 
 // Retention purge (ADR-0149 §4, ut-docs#3708). Archived staff and their
 // entries are deleted once BOTH the archive date and the member's last entry
-// date are older than the country's period. Main till only, at most once a
+// date are older than the country's period, counted from the end of the year they fall in. Main till only, at most once a
 // day, behind a setting that is off by default; deleting is irreversible, so
 // enabling starts as a dry run that only counts.
 
@@ -15,14 +16,14 @@ import (
 const (
 	retentionDE      = 10
 	retentionTR      = 5
-	retentionOther   = 6
+	retentionGB      = 7  // UK periods run from the financial year-end (unknown): 6 years + up to one year offset <= 7 calendar years after the end of the record's year
 	retentionUnknown = 10 // empty/unreadable country: the longest, fail closed
 	purgeBatch       = 200
 )
 
 // RetentionYears is the period for a shop country. Anything that is not two
 // upper-case letters ("", "Germany", "de-DE", "*") is unknown and takes the
-// longest period, like core's resolveKeepYears; it is never "any other country".
+// longest period, like core's resolveKeepYears; an unlisted country takes the same longest period.
 func RetentionYears(country string) int {
 	if len(country) != 2 || country[0] < 'A' || country[0] > 'Z' || country[1] < 'A' || country[1] > 'Z' {
 		return retentionUnknown
@@ -32,8 +33,12 @@ func RetentionYears(country string) int {
 		return retentionDE
 	case "TR":
 		return retentionTR
+	case "GB":
+		return retentionGB
 	}
-	return retentionOther
+	// Every other country: the longest (keep_years). The shorter periods are
+	// only the verified ones above; a legal check of the country years is pending.
+	return retentionUnknown
 }
 
 // Meta keys of the purge.
@@ -113,7 +118,11 @@ func (s *Store) PurgeRetention() (PurgeResult, error) {
 	if err := s.SetMeta(metaSeenYears, strconv.Itoa(years)); err != nil {
 		return res, err
 	}
-	cut := now.AddDate(-years, 0, 0)
+	// The period starts at the END of the year of the record (DE par. 147(4)
+	// AO, TR VUK 253, UK HMRC): a record of year Y goes only after 31 Dec of
+	// Y+years, so the cutoff is 1 Jan of (this year - years), 00:00 UTC (the
+	// clock this job uses for "today").
+	cut := time.Date(now.Year()-years, time.January, 1, 0, 0, 0, 0, time.UTC)
 	rows, err := s.h.DB().Query(`SELECT s.id FROM staff s WHERE s.status = 'archived' AND s.archived_at IS NOT NULL AND s.archived_at < ?
 		AND COALESCE((SELECT MAX(e.business_date) FROM entries e WHERE e.staff_id = s.id
 			OR e.id IN (SELECT entry_id FROM entry_lines WHERE staff_id = s.id)), '') < ?
