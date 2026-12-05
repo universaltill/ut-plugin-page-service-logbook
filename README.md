@@ -19,7 +19,7 @@ universaltill/ut-docs#3691.
 > **Uninstalling removes the logbook's data** (ADR-0247): the manifest has no
 > `retention` block, so core keeps a removed plugin's data only for its
 > 30-day recovery window, and "delete its saved data now" can run at once.
-> Export first (Settings > Data > Export).
+> Export first (Settings > Data management > Export / report).
 >
 > **Not published.** The release workflows are gated on the repo variable
 > `PUBLISH_ENABLED == 'true'` (unset by default): a merge cuts no tag and
