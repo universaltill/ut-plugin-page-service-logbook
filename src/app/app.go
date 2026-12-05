@@ -32,6 +32,7 @@ const (
 	ViewAdmin   = "logbook.admin"
 	ViewEntry   = "logbook.entry"
 	ViewReports = "logbook.reports"
+	ViewLast    = "logbook.last"
 )
 
 // App is the handler set over a host.

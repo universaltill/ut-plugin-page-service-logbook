@@ -54,6 +54,7 @@ func New(h host.Host) *Store { return &Store{h: h} }
 
 // ShopCtx is the part of shop.context.v2 the logbook needs (view:shop).
 type ShopCtx struct {
+	StoreName    string `json:"store_name"`
 	Currency     string `json:"currency_code"`
 	Decimals     int    `json:"currency_decimals"`
 	Locale       string `json:"locale"`

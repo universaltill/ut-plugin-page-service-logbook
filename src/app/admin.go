@@ -12,6 +12,10 @@ import (
 type adminStep struct {
 	staff store.Staff
 	gb    bool
+	// clear: the second screen of "Clear the logbook" (typed confirmation);
+	// withStaff carries the first screen's toggle.
+	clear     bool
+	withStaff bool
 }
 
 type category struct{ id, name string }
@@ -48,7 +52,8 @@ func (a *App) categories() ([]category, error) {
 func (a *App) adminDoc(q ask, notice []any, step *adminStep) (views.Doc, error) {
 	if a.S.IsReplica() { // staff and settings live on the main; never edited here
 		return views.Doc{Title: views.K("service_logbook.admin.title"),
-			Components: []any{views.Notice("info", "service_logbook.admin.replica_notice")}}, nil
+			Components: []any{views.Notice("info", "service_logbook.admin.replica_notice"),
+				views.Notice("info", "service_logbook.clear.replica")}}, nil
 	}
 	if !q.manager() {
 		return views.Doc{Title: views.K("service_logbook.admin.title"),
@@ -59,6 +64,9 @@ func (a *App) adminDoc(q ask, notice []any, step *adminStep) (views.Doc, error) 
 	country := a.S.Country()
 	forced := store.MoneyEntryForced(country)
 
+	if step != nil && step.clear {
+		return a.clearStepDoc(d, q, step), nil
+	}
 	if step != nil {
 		return a.removeStepDoc(d, q, step), nil
 	}
@@ -154,7 +162,51 @@ func (a *App) adminDoc(q ask, notice []any, step *adminStep) (views.Doc, error) 
 	if len(fields) > 0 {
 		d.Components = append(d.Components, views.Form("settings_save", "service_logbook.admin.settings.submit", fields...))
 	}
-	return d, nil
+	return a.clearSection(d, country), nil
+}
+
+// retentionNotices are the warnings for the shop country: the periods a
+// shop may owe for tips and pay records. Unknown country: all three.
+func retentionNotices(country string) []any {
+	switch country {
+	case "GB":
+		return []any{views.Notice("warn", "service_logbook.clear.retention.gb")}
+	case "DE":
+		return []any{views.Notice("warn", "service_logbook.clear.retention.de")}
+	case "TR":
+		return []any{views.Notice("warn", "service_logbook.clear.retention.tr")}
+	}
+	return []any{views.Notice("warn", "service_logbook.clear.retention.unknown"),
+		views.Notice("warn", "service_logbook.clear.retention.gb"),
+		views.Notice("warn", "service_logbook.clear.retention.de"),
+		views.Notice("warn", "service_logbook.clear.retention.tr")}
+}
+
+// clearSection is step 1 of "Clear the logbook": what goes, what stays, the
+// retention warning, the export hint. Last on the page, behind a second step.
+func (a *App) clearSection(d views.Doc, country string) views.Doc {
+	d.Components = append(d.Components, views.Heading("service_logbook.clear.title"),
+		views.Text("service_logbook.clear.help"), views.Text("service_logbook.clear.deletes"), views.Text("service_logbook.clear.keeps"))
+	d.Components = append(d.Components, retentionNotices(country)...)
+	d.Components = append(d.Components, views.Text("service_logbook.clear.export_hint"),
+		views.Form("clear_start", "service_logbook.clear.start",
+			views.Toggle("with_staff", "service_logbook.clear.staff_toggle", false)))
+	return d
+}
+
+// clearStepDoc is step 2: the typed confirmation and the "I have exported"
+// toggle. The expected text is the shop name (user data, shown as is), or the
+// confirm word when the shop has no name.
+func (a *App) clearStepDoc(d views.Doc, q ask, st *adminStep) views.Doc {
+	d.Components = append(d.Components, views.Heading("service_logbook.clear.title"))
+	d.Components = append(d.Components, retentionNotices(a.S.Country())...)
+	d.Components = append(d.Components, views.Text("service_logbook.clear.export_hint"), views.Text("service_logbook.clear.type_name"),
+		views.LiteralNotice("info", a.S.ClearPhrase(T(q.Locale, "service_logbook.clear.word"))),
+		views.Form("clear_confirm", "service_logbook.clear.submit",
+			views.Toggle("with_staff", "service_logbook.clear.staff_toggle", st.withStaff),
+			views.TextField("typed_name", "service_logbook.clear.type_label", ""),
+			views.Toggle("exported", "service_logbook.clear.exported", false)))
+	return d
 }
 
 func (a *App) removeStepDoc(d views.Doc, q ask, st *adminStep) views.Doc {
@@ -233,6 +285,22 @@ func (a *App) adminAction(q ask) map[string]any {
 			return redraw(ok("service_logbook.remove.deleted"))
 		}
 		return redraw(ok("service_logbook.remove.archived"))
+	case "clear_start":
+		doc, _ := a.adminDoc(q, nil, &adminStep{clear: true, withStaff: q.formBool("with_staff")})
+		return views.Answer(doc)
+	case "clear_confirm":
+		_, err := a.S.Clear(q.actor(), store.ClearInput{Typed: q.formStr("typed_name"), Exported: q.formBool("exported"), WithStaff: q.formBool("with_staff")},
+			T(q.Locale, "service_logbook.clear.word"))
+		switch err {
+		case nil:
+			return redraw(ok("service_logbook.clear.done"))
+		case store.ErrNotConfirmed:
+			doc, _ := a.adminDoc(q, []any{views.Notice("error", "service_logbook.clear.err.not_confirmed")}, &adminStep{clear: true, withStaff: q.formBool("with_staff")})
+			return views.Answer(doc)
+		case store.ErrForbidden:
+			return bad("service_logbook.err.forbidden")
+		}
+		return unavailable()
 	case "settings_save":
 		if mode := q.formStr("money_entry"); mode != "" {
 			if err := a.S.SetMoneyEntry(mode); err != nil {

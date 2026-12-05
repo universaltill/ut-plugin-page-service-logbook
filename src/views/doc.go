@@ -112,3 +112,19 @@ func Cash(minor int64, currency string) m { return m{"minor": minor, "currency":
 func ToggleL(name, label string, on bool) m {
 	return m{"name": name, "label": L(label), "kind": "toggle", "value": on}
 }
+
+// SelectV is a Select whose value is always sent, "" included, so the option
+// with value "" (Nobody) is the one shown selected rather than the first.
+func SelectV(name, labelKey string, opts []Opt, value string) m {
+	f := Select(name, labelKey, opts, value)
+	f["value"] = value
+	return f
+}
+
+// SelectL is a Select whose label is user data (a line name with its amount);
+// the value is always sent, "" included.
+func SelectL(name, label string, opts []Opt, value string) m {
+	f := SelectV(name, "", opts, value)
+	f["label"] = L(label)
+	return f
+}

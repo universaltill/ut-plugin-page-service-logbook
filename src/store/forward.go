@@ -12,6 +12,9 @@ import (
 type Wire struct {
 	Entry WireEntry  `json:"entry"`
 	Lines []WireLine `json:"lines"`
+	// ClearSeq is the clear counter the sender knew when it forwarded (none
+	// = 0). The main refuses an entry older than its own counter (cleared).
+	ClearSeq int `json:"clear_seq,omitempty"`
 }
 
 // WireEntry mirrors entries (origin_till_id is not sent: main stamps it from
@@ -58,6 +61,7 @@ func (s *Store) ForwardEntry(id string) {
 	}
 	w := Wire{Entry: WireEntry{e.ID, e.AuthorUserID, e.StaffID, e.BusinessDate, e.Currency, e.Payment, e.TotalMinor,
 		e.TipMinor, e.SaleRef, e.SupersedesID, e.Voided, e.Mode, e.CreatedAt}}
+	w.ClearSeq = s.ClearSeq()
 	for _, l := range lines {
 		w.Lines = append(w.Lines, WireLine{l.LineNo, l.ItemID, l.Name, l.Qty, l.AmountMinor, l.Description, l.StaffID})
 	}

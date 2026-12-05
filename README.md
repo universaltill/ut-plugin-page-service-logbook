@@ -15,11 +15,11 @@ universaltill/ut-docs#3691.
 > `shop.context.v2` country and `business_date` (ut-docs#7231) and the tips
 > seam (#7108: permission `payout:suggest`, hook `tips.suggest.ask`) are on
 > till main and wired here.
-> `min_pos_version` (`0.40.0`) is a placeholder to raise to the first till
-> release holding all of that. Uninstalling keeps the data for
-> `retention.keep_years` (10; TR 5 and GB 7 are the only shorter, verified
-> periods, counted from the end of the year; GB is 7 because UK periods run from the unknown financial year-end, so 6 years plus at most one year of offset; a legal check of the country
-> years is pending) and opens the DB `synchronous=FULL`.
+> `min_pos_version` is `0.37.1`, the first till release holding all of that.
+> **Uninstalling removes the logbook's data** (ADR-0247): the manifest has no
+> `retention` block, so core keeps a removed plugin's data only for its
+> 30-day recovery window, and "delete its saved data now" can run at once.
+> Export first (Settings > Data > Export).
 >
 > **Not published.** The release workflows are gated on the repo variable
 > `PUBLISH_ENABLED == 'true'` (unset by default): a merge cuts no tag and
@@ -57,11 +57,31 @@ universaltill/ut-docs#3691.
   component. Totals and entries are exported through **Settings > Data >
   Export** (`export` entries, manager-gated by core).
 
+## Log this and Clear the logbook (0.5.0)
+
+* **Log this** is the button in the sell screen's "Plugin actions" strip. It
+  opens `logbook.last`: the newest of today's sales (the signed-in cashier's
+  own when sign-in is on; up to 5 listed) is preselected, each service line
+  (an item of the chosen service categories; none chosen = every line) gets a
+  staff select with "Nobody" last, Save writes one entry per staff member
+  linked to the sale (`sale_ref`), in free and linked mode. Nothing is written
+  to core sales. "Other entry" opens the free or linked form. A cashier sees
+  and changes only their own entries; reports, admin and clear are manager-only.
+* **Clear the logbook** (Admin, last section, manager, main till only): two
+  steps. Step 1 lists what goes (entries and lines; optionally the staff list),
+  what stays (till sales, payments, receipts, tip payouts) and the retention
+  warning for the shop country (GB, DE, TR; unknown = all three) with the
+  export hint. Step 2 needs the shop name typed (or the word CLEAR when the shop
+  has no name) and "I have exported". Each clear writes one row to
+  `logbook_clears` (when, who, counts) and bumps `clear_seq`; replicas follow the
+  counter in the config snapshot and drop their local copies, and the main
+  refuses (`cleared`) a forwarded entry stamped with an older counter.
+
 ## Layout
 
 ```
 manifest.json            ABI 2 page plugin, db.migrations, records_forward
-db/migrations/           0001_init.sql, 0002_line_claims.sql, 0003_retention_audit.sql (one statement per db_exec)
+db/migrations/           0001_init.sql, 0002_line_claims.sql, 0003_retention_audit.sql, 0004_clears.sql (one statement per db_exec)
 locales/en.json          English only; de/tr arrive from Weblate (ADR-0160)
 src/host/                ports: DB, Views, Records, Clock, IDs (+ wasm.go binding)
 src/hosttest/            in-memory host for native tests (real SQLite via modernc)

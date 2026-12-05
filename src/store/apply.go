@@ -50,6 +50,9 @@ func (s *Store) Apply(fromTill string, w Wire) *ApplyError {
 	if fromTill == "" || fromTill == LocalTill || !validWire(w) {
 		return invalid()
 	}
+	if w.ClearSeq < s.ClearSeq() { // sent before the logbook was cleared: never brought back
+		return &ApplyError{false, "cleared"}
+	}
 	if _, err := s.GetEntry(w.Entry.ID); err == nil {
 		return nil
 	}

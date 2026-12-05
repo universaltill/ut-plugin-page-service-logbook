@@ -83,8 +83,8 @@ func TestLinkedRefusals(t *testing.T) {
 		t.Fatalf("unsigned receipt in DE: %v", err)
 	}
 	e.f.SetView("sales.receipts.v1", []map[string]any{receipt("r2", true, 0, cashPay(5000))})
-	if _, err := e.s.CreateLinked(boss, store.LinkInput{SaleID: "r2", Assign: map[int]string{1: a.ID}}); !errors.Is(err, store.ErrInvalid) {
-		t.Fatalf("every line needs a staff member: %v", err)
+	if _, err := e.s.CreateLinked(boss, store.LinkInput{SaleID: "r2", Assign: map[int]string{1: ""}}); !errors.Is(err, store.ErrInvalid) {
+		t.Fatalf("at least one line needs a staff member (a line left out is Nobody): %v", err)
 	}
 	if _, err := e.s.CreateLinked(boss, store.LinkInput{SaleID: "r2", Assign: map[int]string{1: "ghost", 2: a.ID}}); !errors.Is(err, store.ErrInvalid) {
 		t.Fatalf("unknown staff: %v", err)

@@ -13,6 +13,9 @@ type SnapStaff struct {
 type SnapConfig struct {
 	MoneyEntry string   `json:"money_entry"`
 	Categories []string `json:"service_categories"`
+	// ClearSeq counts "Clear the logbook" runs on the main; a replica that
+	// sees a higher number than its own drops its local copies.
+	ClearSeq int `json:"clear_seq"`
 }
 
 // PublishSnapshots writes the staff and config snapshots (main only; a
@@ -32,7 +35,7 @@ func (s *Store) PublishSnapshots() {
 	if cats == nil {
 		cats = []string{}
 	}
-	_, _ = s.h.Records().SnapshotSet("config", SnapConfig{MoneyEntry: s.EffectiveMode(), Categories: cats})
+	_, _ = s.h.Records().SnapshotSet("config", SnapConfig{MoneyEntry: s.EffectiveMode(), Categories: cats, ClearSeq: s.ClearSeq()})
 }
 
 // Picker returns the staff a popup may log for. On a replica it is the last

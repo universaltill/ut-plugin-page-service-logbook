@@ -1,7 +1,7 @@
 {
   "id": "com.universaltill.service-logbook",
   "name": "Service Staff Logbook",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A logbook of the services each staff member does, the tips they get and what they took in cash and card, for hairdressers, nail bars, barbers and other service shops. Staff do not need a till login. Money is typed in or, where your country requires it, linked to a signed till sale. Works offline; a second till sends its entries to the main till when it can. Nothing is installed or switched on by default.",
   "author": "Universal Till",
   "website": "https://universaltill.com",
@@ -10,7 +10,7 @@
   "wasm_abi": 2,
   "entrypoint": "./bin/plugin.wasm",
   "device_arch": "any",
-  "min_pos_version": "0.40.0",
+  "min_pos_version": "0.37.1",
   "shop_types": [
     "service"
   ],
@@ -37,15 +37,6 @@
   ],
   "db": {
     "migrations": "db/migrations"
-  },
-  "retention": {
-    "keep_years": 10,
-    "keep_years_by_country": {
-      "DE": 10,
-      "TR": 5,
-      "GB": 7
-    },
-    "reason_key": "service_logbook.retention.reason"
   },
   "limits": {
     "memory_mb": 64,
@@ -112,6 +103,13 @@
     },
     {
       "type": "page",
+      "key": "log-this",
+      "label": "service_logbook.last.title",
+      "route": "/plugin/service-logbook/log-this",
+      "view": "logbook.last"
+    },
+    {
+      "type": "page",
       "key": "reports",
       "label": "service_logbook.reports.title",
       "route": "/plugin/service-logbook/reports",
@@ -121,8 +119,8 @@
     {
       "type": "button",
       "key": "open-log",
-      "label": "service_logbook.button.log",
-      "opens_view": "logbook.entry",
+      "label": "service_logbook.button.log_this",
+      "opens_view": "logbook.last",
       "sort_order": 20
     },
     {

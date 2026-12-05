@@ -277,36 +277,22 @@ func TestPurgeAuditHasNoNames(t *testing.T) {
 	}
 }
 
-// The built-in table and the manifest map are one set of numbers.
-func TestRetentionTableEqualsManifest(t *testing.T) {
+// Uninstall removes the data (ADR-0247, owner 2026-12-05): the manifest
+// declares no retention block, so core keeps a removed logbook only for its
+// 30-day recovery window. The in-plugin purge table below is unchanged.
+func TestManifestDeclaresNoRetentionAndTableIsStable(t *testing.T) {
 	raw, err := os.ReadFile("../../manifest.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m struct {
-		Retention struct {
-			KeepYears          int            `json:"keep_years"`
-			KeepYearsByCountry map[string]int `json:"keep_years_by_country"`
-		} `json:"retention"`
-	}
+	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
+	if _, has := m["retention"]; has {
+		t.Fatal("manifest must not declare retention: uninstall deletes the logbook's data")
+	}
 	want := map[string]int{"DE": 10, "TR": 5, "GB": 7}
-	if len(m.Retention.KeepYearsByCountry) != len(want) {
-		t.Fatalf("manifest map = %v, want %v", m.Retention.KeepYearsByCountry, want)
-	}
-	for k, v := range want {
-		if m.Retention.KeepYearsByCountry[k] != v {
-			t.Fatalf("manifest %s = %d, want %d", k, m.Retention.KeepYearsByCountry[k], v)
-		}
-	}
-	if _, star := m.Retention.KeepYearsByCountry["*"]; star {
-		t.Fatal(`manifest must not carry a "*" default: unlisted countries keep keep_years (legal check pending)`)
-	}
-	if m.Retention.KeepYears != 10 {
-		t.Fatalf("keep_years = %d, must stay the max (10)", m.Retention.KeepYears)
-	}
 	for _, c := range []string{"DE", "TR", "GB", "FR"} {
 		w := want[c]
 		if w == 0 {

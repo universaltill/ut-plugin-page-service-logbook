@@ -342,3 +342,20 @@ func (s *Store) DayList(date string) ([]Entry, error) {
 	}
 	return out, nil
 }
+
+// DayListFor is DayList for who is asking: a manager (or a till with sign-in
+// off) sees every entry of the day, a cashier only the ones they authored
+// (#3079: the logbook stays sale-only for them).
+func (s *Store) DayListFor(a Actor, date string) ([]Entry, error) {
+	all, err := s.DayList(date)
+	if err != nil || a.Manager || a.NoSignIn {
+		return all, err
+	}
+	out := make([]Entry, 0, len(all))
+	for _, e := range all {
+		if a.UserID != "" && e.AuthorUserID == a.UserID {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
