@@ -184,7 +184,7 @@ func (a *App) dayList(d views.Doc, q ask, staff []store.Staff) (views.Doc, error
 	if err != nil {
 		return d, err
 	}
-	entries, err := a.S.DayList(shop.BusinessDate)
+	entries, err := a.S.DayListFor(q.actor(), shop.BusinessDate)
 	if err != nil {
 		return d, err
 	}

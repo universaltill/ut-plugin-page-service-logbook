@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Manifest sanity for the Service Staff Logbook WASM plugin (ADR-0149):
-# marketplace-required fields, ABI 2 + plugin SQLite + retention, the exact permission
+# marketplace-required fields, ABI 2 + plugin SQLite + no retention block, the exact permission
 # set (least privilege), views_used vs the permissions that open them, hooks
 # vs src/app, the migrations, and every key the manifest names.
 set -euo pipefail
@@ -28,12 +28,7 @@ if perms != want_perms:
 for p in perms:
     if p.startswith(("net:", "tcp:", "http", "write:", "ledger:")) or p.endswith(":write"):
         errs.append(f"no egress or core-write permission allowed: {p}")
-ret = m.get("retention") or {}
-if not isinstance(ret.get("keep_years"), int) or ret["keep_years"] < 1: errs.append("retention.keep_years must be >= 1 (uninstall keeps the logbook; keep_years > 0 makes the host open the DB synchronous=FULL, #7230 R9). The in-plugin GB delete is unaffected (ADR-0149 §4)")
-if ret.get("reason_key") != "service_logbook.retention.reason": errs.append("retention.reason_key must be service_logbook.retention.reason")
-kbc = ret.get("keep_years_by_country")
-if kbc != {"DE": 10, "TR": 5, "GB": 7}: errs.append("retention.keep_years_by_country must be DE 10, TR 5, GB 7 and no '*' (unlisted countries keep keep_years; legal check of the country years pending; ADR-0149 §4, ut-docs#3708); keep_years stays the max")
-elif max(kbc.values()) > ret.get("keep_years", 0): errs.append("every keep_years_by_country value must be <= keep_years")
+if "retention" in m: errs.append("no retention block (owner 2026-12-05, ADR-0247): uninstall removes the logbook's data; core keeps it only for the 30-day recovery window. The plugin's own archived-staff purge and the GB delete are unaffected")
 views = {"catalog.items.v1": "view:inventory", "users.list.v1": "view:users", "sales.receipts.v1": "view:sales", "sales.receipts.main.v1": "view:sales", "shop.context.v2": "view:shop"}
 if set(m.get("views_used", [])) != set(views): errs.append("views_used must be exactly " + ", ".join(sorted(views)))
 for v, p in views.items():
@@ -57,6 +52,9 @@ for ev in ("ui.view.ask", "ui.action.ask", "plugin.records.received.ask", "expor
 for h in hooks:
     if h.startswith(m["id"] + ".") and not re.match(r'^[a-z0-9_-]+(\.[a-z0-9_-]+)+$', h): errs.append(f"job event {h} must be lower-case dotted segments")
     if h.split(".")[0] not in ("ui", "plugin", "export", "tips", "com") : errs.append(f"unexpected hook {h}")
+ob = [e for e in m.get("entries", []) if e.get("type") == "button"]
+if [(e.get("key"), e.get("opens_view")) for e in ob] != [("open-log", "logbook.last")]: errs.append("the sell-screen button open-log must open logbook.last")
+if not any(e.get("view") == "logbook.last" and e.get("type") == "page" for e in m.get("entries", [])): errs.append("a page entry for view logbook.last is required")
 for s in m.get("schedules", []):
     if s.get("event") not in hooks: errs.append(f"schedule {s.get('event')} has no hook")
 en = json.load(open("locales/en.json"))
@@ -67,7 +65,7 @@ for k in set(re.findall(r'"(service_logbook\.[a-z0-9_.]+)"', "".join(open(f).rea
     if k.endswith("."): continue
     if k not in en: errs.append(f"key {k} used in code but missing from locales/en.json")
 mpv = tuple(int(x) for x in re.findall(r'\d+', m.get("min_pos_version", "0"))[:3])
-if mpv < (0, 40, 0): errs.append("min_pos_version must name a till with the records channel, plugin SQLite and shop.context.v2.country")
+if mpv < (0, 37, 1): errs.append("min_pos_version must name a till with the records channel, plugin SQLite, shop.context.v2.country and opens_view (0.37.1)")
 if errs:
     print("FAIL: " + "; ".join(errs)); sys.exit(1)
 print(f"ok {m['id']} v{m['version']}")

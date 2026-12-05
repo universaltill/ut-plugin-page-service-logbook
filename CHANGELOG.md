@@ -1,6 +1,29 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.5.0 (unreleased, folds 0.4.0)
+
+- ut-docs#70 (narrowed): "Log this". The sell-screen button (core's generic
+  Plugin actions strip) opens the new view `logbook.last`: the newest sale of
+  today (signed-in cashier: their own; 5 listed) preselected, one staff select
+  per service line with a "Nobody" option, one entry per staff member linked
+  to the sale. Works in free and linked mode; lines that are not services or
+  are left on Nobody are skipped; at least one line is required; a sale's tip
+  is counted once even when its lines are logged in two saves. Core sales are
+  never written. "Other entry" keeps the old forms.
+- A cashier's day list shows only the entries they authored.
+- "Clear the logbook" (admin, manager, main till): typed shop name (or the
+  word CLEAR) plus "I have exported", optional "also delete the staff list",
+  retention warnings for GB, DE, TR (unknown country: all three). Migration
+  0004 adds `logbook_clears` (audit row per clear). A `clear_seq` counter in
+  the config snapshot makes replicas drop their copies; the main refuses a
+  forwarded entry stamped with an older counter (`cleared`).
+- Uninstall removes the data: the manifest no longer declares `retention`
+  (ADR-0247, reverses the keep-on-uninstall of ut-docs#3708 for uninstall). The
+  plugin's own archived-staff purge stays. Side effect: the plugin database
+  opens `synchronous=NORMAL` (WAL) instead of FULL.
+- `min_pos_version` is `0.37.1` (was the placeholder `0.40.0`).
+
+### 0.4.0 contents
 
 - ut-docs#3707: on a replica the linked-sale picker also lists today's sales
   of the main till (core view `sales.receipts.main.v1`), deduplicated, main-only

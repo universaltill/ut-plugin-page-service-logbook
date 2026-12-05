@@ -32,6 +32,8 @@ func (a *App) Action(raw json.RawMessage) (any, error) {
 		return a.adminAction(q), nil
 	case ViewEntry:
 		return a.entryAction(q), nil
+	case ViewLast:
+		return a.lastAction(q), nil
 	case ViewReports:
 		return a.render(q, nil), nil // filters re-draw with the posted range
 	}
@@ -46,6 +48,8 @@ func (a *App) render(q ask, notice []any) map[string]any {
 		doc, err = a.adminDoc(q, notice, nil)
 	case ViewEntry:
 		doc, err = a.entryDoc(q, notice, nil)
+	case ViewLast:
+		doc, err = a.lastDoc(q, notice)
 	case ViewReports:
 		doc, err = a.reportsDoc(q, notice)
 	default:
@@ -130,6 +134,7 @@ func (a *App) TipsSuggest(raw json.RawMessage) (any, error) {
 // (main, daily, setting off by default).
 func (a *App) Maintenance() (any, error) {
 	a.S.BeginEvent() // the role is read once per event
+	a.S.SyncClear()  // replica: follow a clear on the main before anything is sent
 	a.S.RetryPending()
 	a.S.PublishSnapshots()
 	a.S.TrimReplica()

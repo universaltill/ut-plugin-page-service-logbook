@@ -366,8 +366,9 @@ func TestEditKeepsBusinessDateAndCurrency(t *testing.T) {
 	}
 }
 
-// M6: a linked save is all or nothing; negative lines are refused up front.
-func TestLinkedNegativeLineRefusedNothingWritten(t *testing.T) {
+// A negative line (even one with an item id) is not a service: never logged,
+// never refused, even when a caller assigns it.
+func TestLinkedNegativeLineIsNotAServiceNeverLogged(t *testing.T) {
 	e := newEnv(t, "GB")
 	_ = e.s.SetMoneyEntry("linked")
 	rc := receipt("r1", false, 0, cashPay(5000))
@@ -376,11 +377,13 @@ func TestLinkedNegativeLineRefusedNothingWritten(t *testing.T) {
 		{"line_no": 2, "item_id": "i2", "name": "Discount", "quantity": 1, "total_minor": -500}}
 	e.f.SetView("sales.receipts.v1", []map[string]any{rc})
 	a, b := mustStaff(t, e, "Ann"), mustStaff(t, e, "Bob")
-	if _, err := e.s.CreateLinked(boss, store.LinkInput{SaleID: "r1", Assign: map[int]string{1: a.ID, 2: b.ID}}); !errors.Is(err, store.ErrInvalid) {
-		t.Fatalf("%v", err)
+	ens, err := e.s.CreateLinked(boss, store.LinkInput{SaleID: "r1", Assign: map[int]string{1: a.ID, 2: b.ID}})
+	if err != nil || len(ens) != 1 || ens[0].TotalMinor != 3000 || e.s.CountLines() != 1 {
+		t.Fatalf("only line 1 is logged: %v %+v %d", err, ens, e.s.CountLines())
 	}
-	if e.s.CountEntries() != 0 || e.s.CountLines() != 0 {
-		t.Fatalf("no partly linked sale: %d/%d", e.s.CountEntries(), e.s.CountLines())
+	rs, err := e.s.RecentSales("", 10)
+	if err != nil || len(rs) != 0 {
+		t.Fatalf("no open service line left, so the sale is not offered: %v %+v", err, rs)
 	}
 }
 

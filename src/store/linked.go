@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"sort"
+	"strings"
 )
 
 // Receipt is the part of a sales.receipts.v1 row the logbook uses.
@@ -14,6 +15,8 @@ type Receipt struct {
 	Currency     string        `json:"currency"`
 	TotalMinor   int64         `json:"total_minor"`
 	TipMinor     int64         `json:"tip_minor"`
+	CreatedAt    string        `json:"created_at"`
+	CashierID    string        `json:"cashier_id"`
 	FiscalSigned bool          `json:"fiscal_signed"`
 	Lines        []ReceiptLine `json:"lines"`
 	Payments     []Payment     `json:"payments"`
@@ -206,9 +209,6 @@ type LinkInput struct {
 // first write; a write error undoes the entries already written; forwarding
 // starts only once every entry is stored.
 func (s *Store) CreateLinked(a Actor, in LinkInput) ([]Entry, error) {
-	if s.EffectiveMode() != "linked" {
-		return nil, ErrForbidden
-	}
 	offered, err := s.Receipts(in.DaysAgo)
 	if err != nil {
 		return nil, err
@@ -235,6 +235,10 @@ func (s *Store) CreateLinked(a Actor, in LinkInput) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	isService, err := s.serviceChecker()
+	if err != nil {
+		return nil, err
+	}
 	type group struct {
 		lines []LineInput
 		nos   []int
@@ -242,16 +246,15 @@ func (s *Store) CreateLinked(a Actor, in LinkInput) ([]Entry, error) {
 	groups := map[string]*group{}
 	var order []string
 	first := ""
+	pending := 0 // service lines no entry carries yet
 	for _, l := range rc.Lines {
-		if done[l.LineNo] {
-			continue
+		if done[l.LineNo] || !isServiceLine(isService, l) {
+			continue // claimed already, or not a service (never logged)
 		}
-		if l.TotalMinor < 0 {
-			return nil, ErrInvalid
-		}
-		sid, ok := in.Assign[l.LineNo]
-		if !ok {
-			return nil, ErrInvalid
+		pending++
+		sid := in.Assign[l.LineNo]
+		if sid == "" {
+			continue // "Nobody": left out
 		}
 		if _, err := s.ActiveStaff(sid); err != nil {
 			return nil, ErrInvalid
@@ -272,8 +275,11 @@ func (s *Store) CreateLinked(a Actor, in LinkInput) ([]Entry, error) {
 		g.lines = append(g.lines, LineInput{ItemID: l.ItemID, Name: clip(l.Name, 120), Qty: q, AmountMinor: l.TotalMinor, StaffID: sid})
 		g.nos = append(g.nos, l.LineNo)
 	}
+	if pending == 0 {
+		return nil, ErrConflict // every service line is logged already
+	}
 	if len(order) == 0 {
-		return nil, ErrConflict
+		return nil, ErrInvalid // at least one line needs someone
 	}
 	for _, sid := range order {
 		if err := validLines(groups[sid].lines); err != nil || sumLines(groups[sid].lines) > MaxMinor {
@@ -284,7 +290,7 @@ func (s *Store) CreateLinked(a Actor, in LinkInput) ([]Entry, error) {
 	if tipTo == "" {
 		tipTo = first
 	}
-	if rc.TipMinor > 0 {
+	if rc.TipMinor > 0 && !s.tipCarried(rc.ID) { // a sale's tip rides on one entry only
 		if _, err := s.ActiveStaff(tipTo); err != nil {
 			return nil, ErrInvalid
 		}
@@ -292,6 +298,8 @@ func (s *Store) CreateLinked(a Actor, in LinkInput) ([]Entry, error) {
 			groups[tipTo] = &group{}
 			order = append(order, tipTo)
 		}
+	} else {
+		tipTo = ""
 	}
 	sort.Strings(order)
 	var written []string
@@ -301,7 +309,7 @@ func (s *Store) CreateLinked(a Actor, in LinkInput) ([]Entry, error) {
 		e := Entry{ID: s.h.IDs().NewID(), OriginTill: LocalTill, AuthorUserID: a.UserID, StaffID: sid,
 			BusinessDate: rc.BusinessDate, Currency: rc.Currency, Payment: rc.PaymentType(), TotalMinor: sumLines(g.lines),
 			SaleRef: rc.ID, Mode: "linked", CreatedAt: s.now()}
-		if sid == tipTo {
+		if tipTo != "" && sid == tipTo {
 			e.TipMinor = rc.TipMinor
 		}
 		fwd, err := s.insert(e, g.lines, g.nos)
@@ -322,6 +330,97 @@ func (s *Store) CreateLinked(a Actor, in LinkInput) ([]Entry, error) {
 		}
 		got, _ := s.GetEntry(id)
 		out = append(out, got)
+	}
+	return out, nil
+}
+
+// tipCarried: a current entry of the sale already carries its tip.
+func (s *Store) tipCarried(saleID string) bool {
+	rows, err := s.h.DB().Query("SELECT 1 AS n FROM entries e WHERE e.sale_ref = ? AND e.tip_minor > 0 AND "+currentWhere, saleID)
+	return err != nil || len(rows) > 0 // unreadable: assume carried, never count a tip twice
+}
+
+// serviceChecker answers "is this sold line a service?": an item of the
+// logbook's chosen categories (none chosen = every item). A variant line
+// (empty item id) counts as a service.
+// isServiceLine: a negative line (discount, refund, with or without an item)
+// is never a service.
+func isServiceLine(isService func(string) bool, l ReceiptLine) bool {
+	if l.TotalMinor < 0 {
+		return false
+	}
+	return isService(l.ItemID)
+}
+
+func (s *Store) serviceChecker() (func(itemID string) bool, error) {
+	chosen := map[string]bool{}
+	for _, c := range s.EffectiveCategories() {
+		chosen[c] = true
+	}
+	if len(chosen) == 0 {
+		return func(string) bool { return true }, nil
+	}
+	cat := map[string]string{}
+	for off := 0; off < 20000; off += 500 {
+		raw, err := s.h.Views().Query("catalog.items.v1", map[string]int{"offset": off, "limit": 500})
+		if err != nil {
+			return nil, err
+		}
+		var page []struct {
+			ID         string `json:"id"`
+			CategoryID string `json:"category_id"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return nil, err
+		}
+		for _, it := range page {
+			cat[it.ID] = it.CategoryID
+		}
+		if len(page) < 500 {
+			break
+		}
+	}
+	return func(id string) bool { return id == "" || chosen[cat[id]] }, nil
+}
+
+// RecentSales is the "Log this" list: today's sales this till can see (a
+// replica also the main's), newest first, at most n. With an operator id only
+// that cashier's sales. Each sale's Lines are only the service lines no entry
+// carries yet; a sale with none left is not listed.
+func (s *Store) RecentSales(operatorID string, n int) ([]Receipt, error) {
+	rs, err := s.Receipts(0)
+	if err != nil {
+		return nil, err
+	}
+	isService, err := s.serviceChecker()
+	if err != nil {
+		return nil, err
+	}
+	var out []Receipt
+	for _, r := range rs {
+		if operatorID != "" && r.CashierID != operatorID {
+			continue
+		}
+		done, err := s.linkedLines(r.ID)
+		if err != nil {
+			return nil, err
+		}
+		var open []ReceiptLine
+		for _, l := range r.Lines {
+			if !done[l.LineNo] && isServiceLine(isService, l) {
+				open = append(open, l)
+			}
+		}
+		if len(open) == 0 {
+			continue
+		}
+		r.Lines = open
+		out = append(out, r)
+	}
+	key := func(r Receipt) string { return strings.Replace(r.CreatedAt, "T", " ", 1) }
+	sort.SliceStable(out, func(i, j int) bool { return key(out[i]) > key(out[j]) })
+	if n > 0 && len(out) > n {
+		out = out[:n]
 	}
 	return out, nil
 }

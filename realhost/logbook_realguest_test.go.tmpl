@@ -165,22 +165,18 @@ func newLogbookRig(t *testing.T) *lbRig {
 }
 
 // The real module reads and writes its own SQLite through the real host:
-// staff add -> row in plugin.db; the retention declaration is read from the
-// installed manifest by the real lifecycle code.
+// staff add -> row in plugin.db. The manifest declares no retention block
+// (ADR-0247: uninstall removes the data), which the real lifecycle code reads
+// as "no keep years" for every country.
 func TestLogbookRealGuest_StaffAndRetention(t *testing.T) {
 	r := newLogbookRig(t)
-	if r.m.Retention == nil || r.m.Retention.KeepYears < 1 {
-		t.Fatalf("manifest must declare retention.keep_years > 0, got %+v", r.m.Retention)
+	if r.m.Retention != nil {
+		t.Fatalf("manifest must declare no retention block, got %+v", r.m.Retention)
 	}
-	// Needs a core at or after ut-docs#3708 (retentionFromTree takes the shop country).
 	base := filepath.Join(paths.DataDir(), "plugins")
-	if years, _ := retentionFromTree(base, logbookID, ""); years != r.m.Retention.KeepYears {
-		t.Fatalf("retentionFromTree = %d, want %d", years, r.m.Retention.KeepYears)
-	}
-	// The real shipped manifest's per-country map, resolved by the real core.
-	for country, want := range map[string]int{"DE": 10, "TR": 5, "GB": 6, "FR": 6, "": 10} {
-		if years, _ := retentionFromTree(base, logbookID, country); years != want {
-			t.Fatalf("retentionFromTree(%q) = %d, want %d", country, years, want)
+	for _, country := range []string{"DE", "TR", "GB", "FR", ""} {
+		if years, _ := retentionFromTree(base, logbookID, country); years != 0 {
+			t.Fatalf("retentionFromTree(%q) = %d, want 0 (uninstall deletes after the recovery window)", country, years)
 		}
 	}
 	if _, err := r.event("ui.action.ask", lbAsk("logbook.admin", "staff_add", map[string]any{"name": "Ann", "colour": "#aabbcc"})); err != nil {
@@ -503,5 +499,115 @@ func TestLogbookRealGuest_TipsSuggestAnswer(t *testing.T) {
 	}
 	if _, ok, _ := bus.AskPermitted(context.Background(), "tips.suggest.ask", "payout:suggest", map[string]any{"from": day, "to": day}); ok {
 		t.Fatal("a revoked payout:suggest must not be asked")
+	}
+}
+
+// coreDump is every row of a core table as text, to prove "Log this" leaves
+// till sales alone.
+func (r *lbRig) coreDump(table string) string {
+	r.t.Helper()
+	rows, err := r.d.DB.Query(`SELECT * FROM ` + table + ` ORDER BY 1, 2`)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer rows.Close()
+	cols, _ := rows.Columns()
+	var sb strings.Builder
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			r.t.Fatal(err)
+		}
+		fmt.Fprintf(&sb, "%v\n", vals)
+	}
+	return sb.String()
+}
+
+func (r *lbRig) seedSale(id, receipt, cashier string, at time.Time) {
+	r.t.Helper()
+	ex := func(q string, a ...any) {
+		if _, err := r.d.DB.Exec(q, a...); err != nil {
+			r.t.Fatalf("%s: %v", q, err)
+		}
+	}
+	ex(`INSERT OR IGNORE INTO users(id, username, display_name, role, pin_hash, is_active) VALUES (?, ?, 'Sam', 'manager', 'x', 1)`, cashier, cashier)
+	ex(`INSERT INTO sales(id, receipt_no, status, sale_type, till_id, cashier_id, currency, subtotal, discount_total, tax_total, total, created_at)
+		VALUES (?, ?, 'completed', 'sale', 'till-a', ?, 'GBP', 4000, 0, 0, 4000, ?)`, id, receipt, cashier, at.UTC().Format("2006-01-02 15:04:05"))
+	ex(`INSERT OR IGNORE INTO items(id, sku, name, base_price) VALUES ('i1', 'HC', 'Haircut', 3000)`)
+	ex(`INSERT OR IGNORE INTO item_variants(id, item_id, name, price) VALUES ('v1', 'i1', 'Colour', 1000)`)
+	ex(`INSERT INTO sale_lines(id, sale_id, line_no, item_id, variant_id, name_snapshot, sku_snapshot, quantity, unit_price, line_discount, tax_rate_bp, tax_amount, total_before_tax, total_after_tax)
+		VALUES (?, ?, 1, 'i1', NULL, 'Cut', NULL, 1, 3000, 0, 0, 0, 3000, 3000), (?, ?, 2, NULL, 'v1', 'Colour', NULL, 1, 1000, 0, 0, 0, 1000, 1000)`, id+"-l1", id, id+"-l2", id)
+}
+
+// ut-docs#70 "Log this" on the real host: the real sales.receipts.v1 offers a
+// real sale, the save writes entries into the plugin's own database only, a
+// second save of the same lines is refused, and the till's sales and
+// sale_lines stay byte-identical.
+func TestLogbookRealGuest_LogThisLeavesSalesUntouched(t *testing.T) {
+	r := newLogbookRig(t)
+	r.setting("store.country", "GB")
+	r.setting("reports.business_day_start", "00:00")
+	id := r.addStaff("Ann", "")
+	r.seedSale("sale-1", "R-1", "u9", time.Now())
+	salesBefore, linesBefore := r.coreDump("sales"), r.coreDump("sale_lines")
+
+	out, err := r.event("ui.view.ask", lbAsk("logbook.last", "", nil))
+	if err != nil || !strings.Contains(string(out), "sale-1") || !strings.Contains(string(out), `"line_1"`) || !strings.Contains(string(out), `"line_2"`) {
+		t.Fatalf("Log this offers the sale and its lines: %s %v", out, err)
+	}
+	if _, err := r.event("ui.action.ask", lbAsk("logbook.last", "last_save", map[string]any{"sale": "sale-1", "line_1": id, "line_2": ""})); err != nil {
+		t.Fatal(err)
+	}
+	ent := r.rows(`SELECT sale_ref, mode, total_minor FROM entries`)
+	ln := r.rows(`SELECT sale_ref, line_no, amount_minor FROM entry_lines`)
+	if len(ent) != 1 || ent[0]["sale_ref"] != "sale-1" || ent[0]["mode"] != "linked" || ent[0]["total_minor"] != float64(3000) ||
+		len(ln) != 1 || ln[0]["line_no"] != float64(1) || ln[0]["amount_minor"] != float64(3000) {
+		t.Fatalf("one entry, one line: %v %v", ent, ln)
+	}
+	if r.coreDump("sales") != salesBefore || r.coreDump("sale_lines") != linesBefore {
+		t.Fatal("Log this changed till sales")
+	}
+	_, _ = r.event("ui.action.ask", lbAsk("logbook.last", "last_save", map[string]any{"sale": "sale-1", "line_1": id}))
+	if n := len(r.rows(`SELECT id FROM entries`)); n != 1 {
+		t.Fatalf("the same line is logged once: %d entries", n)
+	}
+}
+
+// Clear the logbook on the real host: refused without the confirmations,
+// deletes entries and lines (not the till's sales), writes the audit row and
+// bumps clear_seq; an entry forwarded with an older counter is refused.
+func TestLogbookRealGuest_ClearTheLogbook(t *testing.T) {
+	r := newLogbookRig(t)
+	r.setting("store.country", "GB")
+	id := r.addStaff("Ann", "")
+	r.logFree(id, 2500, 0)
+	r.seedSale("sale-1", "R-1", "u9", time.Now())
+	salesBefore := r.coreDump("sales")
+	_, _ = r.event("ui.action.ask", lbAsk("logbook.admin", "clear_confirm", map[string]any{"typed_name": "CLEAR", "exported": false}))
+	if n := len(r.rows(`SELECT id FROM entries`)); n != 1 {
+		t.Fatalf("not exported: nothing deleted, %d entries", n)
+	}
+	if _, err := r.event("ui.action.ask", lbAsk("logbook.admin", "clear_confirm", map[string]any{"typed_name": "CLEAR", "exported": true})); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.rows(`SELECT id FROM entries`)) + len(r.rows(`SELECT entry_id FROM entry_lines`)); n != 0 {
+		t.Fatalf("cleared, %d rows left", n)
+	}
+	if got := r.rows(`SELECT by_user_id, entries_n, lines_n FROM logbook_clears`); len(got) != 1 || got[0]["by_user_id"] != "u9" || got[0]["entries_n"] != float64(1) {
+		t.Fatalf("audit row: %v", got)
+	}
+	if got := r.rows(`SELECT v FROM meta WHERE k = 'clear_seq'`); len(got) != 1 || got[0]["v"] != "1" {
+		t.Fatalf("clear_seq: %v", got)
+	}
+	if len(r.rows(`SELECT id FROM staff`)) != 1 || r.coreDump("sales") != salesBefore {
+		t.Fatal("staff kept by default; till sales untouched")
+	}
+	out, err := r.event("plugin.records.received.ask", map[string]any{"collection": "entries", "from_till_id": "till-b", "payload": lbWire("late-1", id, "sale-x", 1000, 0, 1)})
+	if err != nil || !strings.Contains(string(out), "cleared") {
+		t.Fatalf("a stale entry is refused with reason cleared: %s %v", out, err)
 	}
 }
