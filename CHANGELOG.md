@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.5.0 (unreleased, folds 0.4.0)
+## 0.5.1 (unreleased)
+
+- Legal-reviewed retention warnings, export hint and toggles (text only; see 0.5.0 notes).
+
+## 0.5.0 (never published, folds 0.4.0)
 
 - ut-docs#70 (narrowed): "Log this". The sell-screen button (core's generic
   Plugin actions strip) opens the new view `logbook.last`: the newest sale of
