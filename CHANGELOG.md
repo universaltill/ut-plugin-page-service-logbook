@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.5.0 (unreleased, folds 0.4.0)
+## 0.5.1 (unreleased)
+
+- Legal-reviewed retention warnings, export hint and toggles (text only; see 0.5.0 notes).
+
+## 0.5.0 (never published, folds 0.4.0)
 
 - ut-docs#70 (narrowed): "Log this". The sell-screen button (core's generic
   Plugin actions strip) opens the new view `logbook.last`: the newest sale of
@@ -11,6 +15,16 @@
   is counted once even when its lines are logged in two saves. Core sales are
   never written. "Other entry" keeps the old forms.
 - A cashier's day list shows only the entries they authored.
+- ut-docs#70 legal review: the "Clear the logbook" retention notices (GB, DE, TR,
+  unknown) are reworded: GB adds tax and VAT records and says staff can ask to
+  see tips records; DE says 6, 8 or 10 years by kind plus payroll and that an
+  export may not replace the originals; TR adds the 10-year Commercial Code
+  period; all say the shop is responsible for the records the law requires.
+  The export hint now uses the real menu names (Settings, Data management,
+  Export / report, "Staff logbook: all entries"), says one export covers up to
+  366 days and that the file holds staff names; the "I have exported" tick and
+  the staff-list toggle are reworded; the same menu names are used in the
+  per-staff delete hint and the reports hint.
 - "Clear the logbook" (admin, manager, main till): typed shop name (or the
   word CLEAR) plus "I have exported", optional "also delete the staff list",
   retention warnings for GB, DE, TR (unknown country: all three). Migration
